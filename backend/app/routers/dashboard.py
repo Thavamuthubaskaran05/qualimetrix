@@ -264,6 +264,18 @@ async def get_model_breakdown(filters: dict = Depends(_common_filters), db: Asyn
 
 
 async def _fetch_person_model_rows(db, sprint_numbers, product, squad, employee_id):
+    """One row per (person, model) — summed across sprint/product server-side.
+
+    An unfiltered call (all sprints, no squad) previously pulled every raw
+    (sprint, person, model, product) rollup row — 8k+ at this dataset's
+    size — and summed them in Python, which measured at a p95 of ~400ms on
+    /dashboard/people, well over the spec's 200ms target
+    (backend/scripts/bench_dashboard.py). Summation is associative, so
+    grouping by (person, model) in SQL first and letting Postgres do the
+    SUM collapses that to a few hundred rows over the wire with an
+    identical result — _build_person_rows still sums whatever rows it's
+    given, it just receives far fewer of them now.
+    """
     conditions = _sprint_product_conditions(SprintPersonRollup, sprint_numbers, product)
     query = (
         select(
@@ -272,13 +284,14 @@ async def _fetch_person_model_rows(db, sprint_numbers, product, squad, employee_
             Person.role,
             Person.squad,
             SprintPersonRollup.model_key,
-            SprintPersonRollup.total_cost_usd,
-            SprintPersonRollup.total_tokens,
-            SprintPersonRollup.total_offered,
-            SprintPersonRollup.total_accepted,
+            func.sum(SprintPersonRollup.total_cost_usd).label("total_cost_usd"),
+            func.sum(SprintPersonRollup.total_tokens).label("total_tokens"),
+            func.sum(SprintPersonRollup.total_offered).label("total_offered"),
+            func.sum(SprintPersonRollup.total_accepted).label("total_accepted"),
         )
         .join(Person, Person.id == SprintPersonRollup.person_id)
         .where(*conditions)
+        .group_by(Person.employee_id, Person.full_name, Person.role, Person.squad, SprintPersonRollup.model_key)
     )
     if squad is not None:
         query = query.where(Person.squad == squad)
