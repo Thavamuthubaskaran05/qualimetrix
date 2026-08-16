@@ -123,6 +123,20 @@ the project progresses (not written after the fact).
   paces at ~90%, giving the pacing KPI something real to say instead of
   either a non-event or an always-red alarm. A real deployment would take
   this from finance, not from the data it's measuring against.
+- **Reference data (`people`/`sprints`/`pricing`) auto-loads on API
+  startup**, not on first login. Originally this was purely a frontend
+  fallback: dev login 404s on an empty `people` table, the login page
+  catches that specific error and offers a "Load reference data" button.
+  That's still there as a fallback, but it meant a genuinely fresh
+  `docker compose up` always failed the *first* login attempt before
+  self-healing — confusing for anyone not expecting it. Moved the fix
+  upstream instead: `backend/app/bootstrap_reference.py` runs once per
+  container start (after migrations, before uvicorn — see
+  `backend/Dockerfile`'s `CMD`), pulling the same three CSVs the manual
+  button does. It's an upsert, so re-running it on every restart is a
+  no-op once data exists. Verified against a genuinely empty database
+  (fresh Postgres, no prior `people` rows): the very first login attempt
+  succeeds, no manual step required.
 
 ## Frontend (Part 5)
 
@@ -188,18 +202,41 @@ Naming these explicitly rather than leaving them implicit:
   in the spec and not built — at 50k rows the redundant pull costs a few
   minutes, not hours, but it would not scale to 50M rows as-is.
 - **No caching layer on the serving API.** Every dashboard request re-runs
-  its rollup-table query. Rollup tables are small enough that this stays
-  within the spec's p95 < 200ms target on a warm DB in practice, but there
-  is no explicit cache/invalidation story if that stops being true.
+  its rollup-table query, with no cache/invalidation story if the rollup
+  tables ever stop being small enough for that to be fine.
+
+  Whether it's fine today was actually measured, not assumed —
+  `backend/scripts/bench_dashboard.py` hits all 8 dashboard endpoints 30x
+  each against a fully-synced stack (49,000 events, 8,138
+  `sprint_person_rollups` rows). First run found a real miss:
+  unfiltered `GET /dashboard/people` (no sprint/squad filter — the
+  "manager viewing everyone" case) was pulling all 8,138 raw
+  `(sprint, person, model, product)` rollup rows over the wire and summing
+  them in Python, at **p95 ≈ 406ms** — over double the 200ms target.
+  Root cause was in `_fetch_person_model_rows`
+  (`app/routers/dashboard.py`): it selected ungrouped rows instead of
+  letting Postgres collapse the sprint/product dimensions first. Since
+  summation is associative, adding `GROUP BY (person, model)` with
+  `func.sum(...)` there is a pure perf fix with an identical result — the
+  raw SQL itself was never the bottleneck (`EXPLAIN ANALYZE` on the old
+  query: 5.7ms; the other ~400ms was asyncpg/SQLAlchemy row-materialization
+  overhead for 8k+ Python `Row` objects). After the fix, the same
+  unfiltered call measures **p95 ≈ 47ms**, and the worst p95 across all 8
+  endpoints is **~35-55ms** — comfortably inside the target. This is the
+  one place in this list where the fix was a query rewrite, not just an
+  acknowledged gap.
 - **Aggregation recompute is global, not scoped to touched sprints**, even
   though `recompute_all_rollups(sprint_numbers=...)` supports scoping. At
   50k rows this is unmeasurable; it's the first thing to change if this
   system had to handle the 50M-row case the spec asks you to design for.
-- **No automated integration tests** against a live Postgres + source API —
-  idempotency, resumability, and role-scoping were verified manually
-  during development (see headline numbers section) but that verification
-  isn't captured as a repeatable pytest suite the way the pure-logic unit
-  tests are.
+- **Partial automated coverage against a live Postgres.**
+  `tests/test_aggregation_integration.py` now covers idempotent
+  re-aggregation (upsert, not append) and the unmapped-identity bucket's
+  structural exclusion from per-person rollups against a real database
+  (auto-skipped if none is reachable — see README's "Tests" section).
+  Resumability across a killed process and end-to-end role-scoping over
+  real HTTP are still only verified manually (see headline numbers
+  section), not captured as a repeatable pytest suite.
 - **Frontend has no automated tests** (unit or e2e) — verified manually via
   a real browser (screenshots, console-error checks, role-switching) during
   development, not via a checked-in test suite.

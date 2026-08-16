@@ -29,16 +29,21 @@ docker compose up --build
 
 This builds and starts every service. `generator` runs once and populates a
 shared volume before `source` starts; `api` waits on `db` and `source` to be
-healthy, then runs Alembic migrations automatically on container start.
+healthy, then on every container start runs Alembic migrations, then
+auto-loads `people`/`sprints`/`pricing` from the source API
+(`app/bootstrap_reference.py`) before it starts accepting requests. That
+means the dev login (email in, no password — looks up the person in
+Postgres) works the moment the stack is up; there's no separate "first
+login fails, load reference data, log in again" step to think about. The
+bootstrap step is idempotent (upserts), so it's a harmless no-op on every
+restart after the first.
+
+(If the source API genuinely isn't reachable yet when `api` starts, the
+bootstrap logs a warning and gets out of the way rather than blocking
+startup — the login page still has a manual **"First time here? Load
+reference data"** button as a fallback for that case.)
 
 Open the dashboard at **http://localhost:5173**.
-
-**First login on an empty database:** the dev login (email in, no password)
-looks up the person in Postgres, which starts out empty — so the very
-first login attempt will fail with "no such person." The login page
-detects this itself and shows a **"First time here? Load reference data"**
-button — click it (pulls `people`/`sprints`/`pricing` from the source API,
-takes under a second), then log in for real.
 
 To populate the actual dashboard (all ~50k events, a couple of minutes):
 
@@ -50,8 +55,7 @@ Poll progress with `curl http://localhost:8000/sync/<id>`, or watch the
 Integrations page (it polls automatically).
 
 **Login**: the dev-only login is email-in, token-out — no password. Any
-person from the generated `people.csv` works (once reference data is
-loaded, per above). Roles to try:
+person from the generated `people.csv` works. Roles to try:
 
 | Role | Example email (seed 42) | Sees |
 |---|---|---|
@@ -102,28 +106,30 @@ QM_DATABASE_URL_SYNC=postgresql+psycopg2://<user>:<pass>@<host>:<port>/qualimetr
   alembic upgrade head
 ```
 
-**4. Start the backend API:**
+**4. Start the backend API** (the env vars below are needed by both commands):
 
 ```bash
-QM_DATABASE_URL=postgresql+asyncpg://<user>:<pass>@<host>:<port>/qualimetrix \
-QM_PROVIDER_BASE_URL=http://127.0.0.1:8100 \
-QM_PROVIDER_TOKEN=dev-source-token \
-QM_JWT_SECRET=dev-jwt-secret-change-me \
-  uvicorn app.main:app --port 8000
+export QM_DATABASE_URL=postgresql+asyncpg://<user>:<pass>@<host>:<port>/qualimetrix
+export QM_PROVIDER_BASE_URL=http://127.0.0.1:8100
+export QM_PROVIDER_TOKEN=dev-source-token
+export QM_JWT_SECRET=dev-jwt-secret-change-me
+
+python -m app.bootstrap_reference   # loads people/sprints/pricing so login works immediately
+uvicorn app.main:app --port 8000
 ```
 
-**5. Trigger a sync:**
+`bootstrap_reference` is the same script Docker's `api` container runs on
+every start (see `backend/Dockerfile`) — it's what makes the very first
+login attempt succeed instead of 404ing on an empty `people` table. It's
+an upsert, safe to re-run.
+
+**5. Trigger a sync** (this is what actually populates the dashboard — the
+step above only loads `people`/`sprints`/`pricing`, not usage events):
 
 ```bash
 curl -X POST http://localhost:8000/sync
 curl http://localhost:8000/sync/<returned-id>   # poll until status: succeeded
 ```
-
-(Or, faster, `curl -X POST http://localhost:8000/sync/reference` — populates
-just `people`/`sprints`/`pricing` in under a second so login works
-immediately; the dashboard itself will be empty until the full sync above
-also runs. The login page in Step 6 offers this same shortcut as a button
-if you skip this step.)
 
 **6. Start the frontend:**
 
@@ -143,13 +149,35 @@ pip install -r requirements.txt
 pytest
 ```
 
-48 unit tests, no database required — they cover the highest-risk logic
-called out in the spec: token math for all three payload shapes, timestamp
-normalization (all three formats → UTC), time-versioned pricing resolution,
-dedupe-before-validate ordering, and role-scoping 403s. Idempotent re-sync
-and live role-scoping were additionally verified end-to-end against a real
-Postgres instance and real HTTP calls during development — see
-`DECISIONS.md` for the numbers.
+57 of the 61 tests are pure unit tests with no database required — they
+cover the highest-risk logic called out in the spec: token math for all
+three payload shapes, timestamp normalization (all three formats → UTC),
+time-versioned pricing resolution, dedupe-before-validate ordering,
+role-scoping 403s, and the two places §5.5/§5.9's weighted-ratio formulas
+(accept rate, adoption skew) are easy to get plausibly-wrong (averaging
+instead of summing).
+
+The remaining 4, in `tests/test_aggregation_integration.py`, exercise the
+rollup upsert logic against a real Postgres — idempotent re-aggregation and
+the unmapped-identity bucket's structural exclusion from per-person rows
+aren't fakeable without a database. They auto-skip if none is reachable, so
+plain `pytest` still passes standalone; to run them too, point at a running
+Postgres (docker-compose's `db` service on `localhost:5432` works out of
+the box — the fixture creates its own `qualimetrix_test` database there and
+never touches the app's real one):
+
+```bash
+docker compose up -d db
+QM_TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/qualimetrix_test pytest
+```
+
+Dashboard-endpoint p95 latency (§2.7's <200ms target) is checked with
+`python scripts/bench_dashboard.py` against a running, synced stack — see
+`DECISIONS.md` for the measured numbers.
+
+Idempotent re-sync and live role-scoping were additionally verified
+end-to-end against a real Postgres instance and real HTTP calls during
+development — see `DECISIONS.md` for the numbers.
 
 ## API contract
 
