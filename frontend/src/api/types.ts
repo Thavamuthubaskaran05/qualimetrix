@@ -73,6 +73,12 @@ export interface PersonRow {
   accept_rate: number | null;
 }
 
+export interface ReferenceSyncResponse {
+  people: number;
+  sprints: number;
+  pricing: number;
+}
+
 export interface SyncStartResponse {
   id: string;
   status: string;

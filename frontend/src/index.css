@@ -79,6 +79,13 @@ select {
 .login-card h1 {
   margin: 0;
 }
+.first-time-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
 
 /* Shell */
 .app-shell {

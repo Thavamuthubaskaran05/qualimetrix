@@ -6,6 +6,7 @@ import type {
   LoginResponse,
   ModelBreakdownRow,
   PersonRow,
+  ReferenceSyncResponse,
   SpendByModelPoint,
   SyncListItemLike,
   SyncStartResponse,
@@ -98,6 +99,8 @@ export const api = {
     request<PersonRow[]>(`/dashboard/people${buildQuery(params)}`),
 
   startSync: () => request<SyncStartResponse>("/sync", { method: "POST" }),
+
+  syncReferenceOnly: () => request<ReferenceSyncResponse>("/sync/reference", { method: "POST" }),
 
   syncStatus: (id: string) => request<SyncStatusResponse>(`/sync/${id}`),
 

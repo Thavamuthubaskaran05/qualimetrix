@@ -24,6 +24,12 @@ class SyncStatusResponse(BaseModel):
     duration_seconds: float | None
 
 
+class ReferenceSyncResponse(BaseModel):
+    people: int
+    sprints: int
+    pricing: int
+
+
 class SyncListItem(BaseModel):
     id: UUID
     status: str

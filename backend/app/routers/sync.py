@@ -12,11 +12,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.db.session import get_db
 from app.models import QuarantineRow, SyncRun
 from app.models.sync_run import STATUS_FAILED, STATUS_RUNNING
-from app.schemas.sync import SyncListItem, SyncStartResponse, SyncStatusResponse
-from app.services import ingestion
+from app.schemas.sync import ReferenceSyncResponse, SyncListItem, SyncStartResponse, SyncStatusResponse
+from app.services import ingestion, reference_sync
+from app.services.source_client import SourceClient
 
 router = APIRouter(prefix="/sync", tags=["sync"])
 
@@ -53,6 +55,32 @@ async def start_sync(db: AsyncSession = Depends(get_db)):
     _active_task = asyncio.create_task(ingestion.run_sync(run.id))
 
     return SyncStartResponse(id=run.id, status=STATUS_RUNNING)
+
+
+@router.post("/reference", response_model=ReferenceSyncResponse)
+async def sync_reference_only(db: AsyncSession = Depends(get_db)):
+    """Pulls just people/sprints/pricing from the source API — no events.
+
+    Exists so a fresh install can get `people` populated (and therefore
+    make the dev login work) in a couple of seconds, without waiting on a
+    full event sync. Still goes through the real source API contract, not
+    a hardcoded fixture — see DECISIONS.md for why a static seeder would
+    be wrong here (the spec explicitly allows grading against a different,
+    contract-compatible source).
+    """
+    settings = get_settings()
+    client = SourceClient(settings.provider_base_url, settings.provider_token)
+    try:
+        people_csv = await client.get_reference_csv("people")
+        sprints_csv = await client.get_reference_csv("sprints")
+        pricing_csv = await client.get_reference_csv("pricing")
+        people_count = await reference_sync.sync_people(db, people_csv)
+        sprints_count = await reference_sync.sync_sprints(db, sprints_csv)
+        pricing_count = await reference_sync.sync_pricing(db, pricing_csv)
+    finally:
+        await client.aclose()
+
+    return ReferenceSyncResponse(people=people_count, sprints=sprints_count, pricing=pricing_count)
 
 
 @router.get("/{run_id}", response_model=SyncStatusResponse)
