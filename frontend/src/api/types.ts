@@ -108,6 +108,7 @@ export interface SyncListItemLike {
   duplicates_dropped: number;
   valid_ingested: number;
   quarantined: number;
+  quarantined_by_reason: Record<string, number>;
   last_error: string | null;
 }
 

@@ -255,6 +255,20 @@ select {
   margin-top: 10px;
   font-size: 12px;
 }
+.reason-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.reason-chip {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(139, 147, 165, 0.15);
+  color: var(--muted);
+  white-space: nowrap;
+}
 
 /* States */
 .state-view {

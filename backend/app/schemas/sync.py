@@ -39,4 +39,5 @@ class SyncListItem(BaseModel):
     duplicates_dropped: int
     valid_ingested: int
     quarantined: int
+    quarantined_by_reason: dict[str, int]
     last_error: str | None

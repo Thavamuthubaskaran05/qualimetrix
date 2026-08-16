@@ -9,6 +9,20 @@ function fmtDate(iso: string | null): string {
   return new Date(iso).toLocaleString();
 }
 
+function ReasonChips({ byReason }: { byReason: Record<string, number> | undefined }) {
+  const entries = Object.entries(byReason ?? {}).filter(([, count]) => count > 0);
+  if (entries.length === 0) return <span className="muted">—</span>;
+  return (
+    <div className="reason-chips">
+      {entries.map(([reason, count]) => (
+        <span key={reason} className="reason-chip">
+          {reason.replace(/_/g, " ")}: {count.toLocaleString()}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export function IntegrationsPage() {
   const queryClient = useQueryClient();
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
@@ -76,6 +90,12 @@ export function IntegrationsPage() {
                       Fetched {runStatusQ.data.events_fetched.toLocaleString()} · valid {runStatusQ.data.valid_ingested.toLocaleString()} ·
                       duplicates {runStatusQ.data.duplicates_dropped.toLocaleString()} · quarantined {runStatusQ.data.quarantined.toLocaleString()}
                     </p>
+                    {runStatusQ.data.quarantined > 0 && (
+                      <>
+                        <p className="muted" style={{ marginBottom: 2 }}>Quarantined by reason:</p>
+                        <ReasonChips byReason={runStatusQ.data.quarantined_by_reason} />
+                      </>
+                    )}
                     {runStatusQ.data.last_error && <p className="error-text">{runStatusQ.data.last_error}</p>}
                   </div>
                 )}
@@ -98,6 +118,7 @@ export function IntegrationsPage() {
                 <th>Events fetched</th>
                 <th>Duplicates dropped</th>
                 <th>Quarantined</th>
+                <th>Quarantined by reason</th>
                 <th>Error</th>
               </tr>
             </thead>
@@ -109,6 +130,9 @@ export function IntegrationsPage() {
                   <td>{run.events_fetched.toLocaleString()}</td>
                   <td>{run.duplicates_dropped.toLocaleString()}</td>
                   <td>{run.quarantined.toLocaleString()}</td>
+                  <td>
+                    <ReasonChips byReason={run.quarantined_by_reason} />
+                  </td>
                   <td>{run.last_error ?? "—"}</td>
                 </tr>
               ))}

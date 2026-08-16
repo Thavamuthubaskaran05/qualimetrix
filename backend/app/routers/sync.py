@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
@@ -114,5 +115,38 @@ async def get_sync_status(run_id: uuid.UUID, db: AsyncSession = Depends(get_db))
 
 @router.get("", response_model=list[SyncListItem])
 async def list_syncs(db: AsyncSession = Depends(get_db), limit: int = 20):
-    rows = (await db.execute(select(SyncRun).order_by(SyncRun.started_at.desc()).limit(limit))).scalars().all()
-    return list(rows)
+    runs = (await db.execute(select(SyncRun).order_by(SyncRun.started_at.desc()).limit(limit))).scalars().all()
+    if not runs:
+        return []
+
+    # QuarantineRow is inserted once per source_event_id (ON CONFLICT DO
+    # NOTHING — see ingestion.py), so `quarantined_at` reflects the run that
+    # *first* quarantined a given row. Bucketing by each run's
+    # [started_at, finished_at] window therefore attributes every
+    # quarantine row to exactly the run that produced it, not just the
+    # latest one — which is what §2.4 "rows quarantined by reason" needs
+    # in the sync history table, not only the single most recent run.
+    quarantine_events = (await db.execute(select(QuarantineRow.reason, QuarantineRow.quarantined_at))).all()
+
+    items = []
+    for run in runs:
+        window_end = run.finished_at or datetime.now(timezone.utc)
+        by_reason: dict[str, int] = {}
+        for reason, quarantined_at in quarantine_events:
+            if run.started_at <= quarantined_at <= window_end:
+                by_reason[reason] = by_reason.get(reason, 0) + 1
+        items.append(
+            SyncListItem(
+                id=run.id,
+                status=run.status,
+                started_at=run.started_at,
+                finished_at=run.finished_at,
+                events_fetched=run.events_fetched,
+                duplicates_dropped=run.duplicates_dropped,
+                valid_ingested=run.valid_ingested,
+                quarantined=run.quarantined,
+                quarantined_by_reason=by_reason,
+                last_error=run.last_error,
+            )
+        )
+    return items
