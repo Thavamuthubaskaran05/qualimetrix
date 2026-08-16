@@ -8,7 +8,17 @@ function fmtPct(n: number): string {
   return `${(n * 100).toFixed(1)}%`;
 }
 
-export function KpiRow({ kpis }: { kpis: KpiSummary }) {
+interface KpiRowProps {
+  kpis: KpiSummary;
+  // Derived from the already-fetched token-trend series (§5.9): cached_input
+  // / (cached_input + billable_input), and cost / (total_tokens / 1e6),
+  // both computed client-side over whatever sprint/squad/product filter is
+  // currently applied rather than added as new backend fields.
+  cachedInputShare?: number | null;
+  costPerMtok?: number | null;
+}
+
+export function KpiRow({ kpis, cachedInputShare, costPerMtok }: KpiRowProps) {
   const paceLabel = kpis.budget_pace_pct === null ? "—" : `${kpis.budget_pace_pct.toFixed(0)}%`;
   const paceOver = (kpis.budget_pace_pct ?? 0) > 100;
 
@@ -34,6 +44,18 @@ export function KpiRow({ kpis }: { kpis: KpiSummary }) {
         <span className="kpi-label">Budget pace (cap {fmtUsd(kpis.budget_cap_usd)}/sprint)</span>
         <span className="kpi-value">{paceLabel}</span>
       </div>
+      {cachedInputShare != null && (
+        <div className="kpi-card">
+          <span className="kpi-label">Cached input share</span>
+          <span className="kpi-value">{fmtPct(cachedInputShare)}</span>
+        </div>
+      )}
+      {costPerMtok != null && (
+        <div className="kpi-card">
+          <span className="kpi-label">Cost / Mtok</span>
+          <span className="kpi-value">${costPerMtok.toFixed(2)}</span>
+        </div>
+      )}
       {kpis.unmapped_event_count > 0 && (
         <div className="kpi-card kpi-muted">
           <span className="kpi-label">Unmapped identities</span>

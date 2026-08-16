@@ -33,6 +33,21 @@ export function AIUsagePage() {
   const hasData =
     (kpisQ.data?.active_ai_users ?? 0) > 0 || (breakdownQ.data?.length ?? 0) > 0 || (spendQ.data?.length ?? 0) > 0;
 
+  // §5.9 derived metrics computed client-side from the token-trend series
+  // already fetched for the chart above, over whatever filter is applied.
+  const tokenTotals = (trendQ.data ?? []).reduce(
+    (acc, p) => ({
+      billable: acc.billable + p.billable_input,
+      cached: acc.cached + p.cached_input,
+      output: acc.output + p.output_tokens,
+    }),
+    { billable: 0, cached: 0, output: 0 },
+  );
+  const cachedInputShare =
+    tokenTotals.cached + tokenTotals.billable > 0 ? tokenTotals.cached / (tokenTotals.cached + tokenTotals.billable) : null;
+  const totalTokens = tokenTotals.billable + tokenTotals.cached + tokenTotals.output;
+  const costPerMtok = kpisQ.data && totalTokens > 0 ? kpisQ.data.org_spend_usd / (totalTokens / 1e6) : null;
+
   return (
     <div className="page">
       <h1>AI Usage</h1>
@@ -50,7 +65,7 @@ export function AIUsagePage() {
 
       {!anyLoading && !firstError && hasData && (
         <>
-          {kpisQ.data && <KpiRow kpis={kpisQ.data} />}
+          {kpisQ.data && <KpiRow kpis={kpisQ.data} cachedInputShare={cachedInputShare} costPerMtok={costPerMtok} />}
 
           <div className="chart-grid">
             <section className="panel">

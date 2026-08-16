@@ -11,6 +11,11 @@ const columns = [
   columnHelper.accessor("total_tokens", { header: "Tokens", cell: (c) => c.getValue().toLocaleString() }),
   columnHelper.accessor("request_count", { header: "Requests", cell: (c) => c.getValue().toLocaleString() }),
   columnHelper.accessor("cost_usd", { header: "Cost", cell: (c) => `$${c.getValue().toFixed(2)}` }),
+  columnHelper.accessor((row) => (row.total_tokens > 0 ? row.cost_usd / (row.total_tokens / 1e6) : null), {
+    id: "cost_per_mtok",
+    header: "Cost / Mtok",
+    cell: (c) => (c.getValue() === null ? "—" : `$${c.getValue()!.toFixed(2)}`),
+  }),
   columnHelper.accessor("avg_latency_ms", {
     header: "Avg latency",
     cell: (c) => (c.getValue() === null ? "—" : `${Math.round(c.getValue()!)} ms`),
