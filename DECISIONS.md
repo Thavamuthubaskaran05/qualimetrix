@@ -111,6 +111,28 @@ the project progresses (not written after the fact).
 
 ## Backend — serving API & auth (Part 4)
 
+- **Triggering a sync is manager-only.** `POST /sync` now requires a valid
+  token *and* `dashboard_role == manager` (`require_manager` in
+  `permissions.py`) — every other role gets 403, no token gets 401. This
+  is a different kind of gate than the per-person scoping elsewhere in
+  this section: it's not about which rows a role can see, it's about which
+  roles can perform an org-wide write action at all. `POST /sync/reference`
+  deliberately stays unauthenticated — it's what the login page's
+  first-time-setup button calls *before* anyone has a token, and gating it
+  would create a chicken-and-egg problem on a fresh database. The frontend
+  mirrors this: the "Integrations" nav link only renders for `manager`,
+  and the route itself redirects any other role straight back to
+  `/ai-usage` — but the 403 above is the real enforcement, the UI hiding
+  is just so a non-manager doesn't land on a page with a button that
+  always fails.
+- **Login page shows a live "who can do what" panel.** Added
+  `GET /auth/sample-accounts` (unauthenticated on purpose, same reasoning
+  as `/sync/reference` above — it needs to work before login) returning
+  one example person per `dashboard_role` with a plain-language
+  description of what they can view/do. Picked dynamically (lowest
+  `employee_id` per role) rather than hardcoding emails in the frontend,
+  so it can't go stale if the dataset is regenerated with a different
+  seed. Clicking an entry fills the login form's email field.
 - **`leadership` gets 403 on every per-person route**, including the list
   endpoint — not an empty `200`. Both satisfy "no per-person rows at all,"
   but 403 makes the boundary unambiguous to a test and to the frontend (an
@@ -137,6 +159,22 @@ the project progresses (not written after the fact).
   no-op once data exists. Verified against a genuinely empty database
   (fresh Postgres, no prior `people` rows): the very first login attempt
   succeeds, no manual step required.
+- **The target database itself is checked-and-created before migrations
+  run**, not just its tables. `POSTGRES_DB` only gets applied by the
+  official Postgres image the very first time its data volume
+  initializes — env var changes are silently ignored against an existing
+  volume, and if the database is ever dropped afterwards while the
+  Postgres *cluster* keeps running, every later boot fails outright with
+  "database ... does not exist" before Alembic (or bootstrap_reference
+  above) ever runs. Hit exactly this during development: the app
+  database went missing mid-session while the `db` container stayed up.
+  `backend/app/bootstrap_database.py` now runs first in the `CMD` chain —
+  connects to the server's default `postgres` maintenance database,
+  checks `pg_database` for the target name, creates it only if missing.
+  Verified both paths directly: against an already-existing database it
+  logs "already exists, nothing to do"; against a name that had never
+  existed, it created the database and the rest of the chain (migrations,
+  reference bootstrap, login) completed normally in the same boot.
 
 ## Frontend (Part 5)
 

@@ -29,13 +29,17 @@ docker compose up --build
 
 This builds and starts every service. `generator` runs once and populates a
 shared volume before `source` starts; `api` waits on `db` and `source` to be
-healthy, then on every container start runs Alembic migrations, then
-auto-loads `people`/`sprints`/`pricing` from the source API
+healthy, then on every container start: checks the target Postgres
+*database* exists and creates it if not (`app/bootstrap_database.py` —
+`POSTGRES_DB` only gets applied the very first time the `db` volume
+initializes, so this is what recovers automatically if that database is
+ever missing on a later boot), runs Alembic migrations, then auto-loads
+`people`/`sprints`/`pricing` from the source API
 (`app/bootstrap_reference.py`) before it starts accepting requests. That
 means the dev login (email in, no password — looks up the person in
 Postgres) works the moment the stack is up; there's no separate "first
-login fails, load reference data, log in again" step to think about. The
-bootstrap step is idempotent (upserts), so it's a harmless no-op on every
+login fails, load reference data, log in again" step to think about. Both
+bootstrap steps are idempotent, so they're a harmless no-op on every
 restart after the first.
 
 (If the source API genuinely isn't reachable yet when `api` starts, the
@@ -55,22 +59,23 @@ Poll progress with `curl http://localhost:8000/sync/<id>`, or watch the
 Integrations page (it polls automatically).
 
 **Login**: the dev-only login is email-in, token-out — no password. Any
-person from the generated `people.csv` works. Roles to try:
+person from the generated `people.csv` works. The login page itself shows a
+**"Try a role"** panel — one example email per role, fetched live from
+`GET /auth/sample-accounts` (unauthenticated, so it works pre-login), with
+a description of what each can see and do; click one to fill the email
+field. The same information, for reference:
 
-| Role | Example email (seed 42) | Sees |
-|---|---|---|
-| `member` | `rania.n@qualimetrix.io` | Only their own per-person row |
-| `squad_lead` | any Tech Lead not promoted to manager/leadership (see below) | Their squad's per-person rows |
-| `manager` | the lowest-`employee_id` Tech Lead | Every per-person row |
-| `leadership` | the second-lowest-`employee_id` Tech Lead | Org/squad aggregates only, no per-person rows |
+| Role | Example email (seed 42) | Sees | Can do |
+|---|---|---|---|
+| `member` | `rania.n@qualimetrix.io` | Only their own per-person row | Nothing beyond viewing it |
+| `squad_lead` | any Tech Lead not promoted to manager/leadership (see below) | Their squad's per-person rows only | Nothing beyond viewing them |
+| `manager` | the lowest-`employee_id` Tech Lead | Every per-person row, all squads/projects | **Only manager can trigger a sync** — the Integrations page and `POST /sync` are manager-only; every other role gets a 403 (and doesn't even see the "Integrations" nav link) |
+| `leadership` | the second-lowest-`employee_id` Tech Lead | Org/squad aggregates only, no per-person rows | Nothing beyond viewing aggregates |
 
 Exact emails depend on the seed — after generating, check `data/people.csv`
-for the `dashboard_role` column, or query:
-
-```bash
-# after the generator has run
-python -c "import csv; [print(r['email'], r['dashboard_role']) for r in csv.DictReader(open('data/people.csv')) if r['dashboard_role'] != 'member']"
-```
+for the `dashboard_role` column, query the `sample-accounts` endpoint
+directly (`curl http://localhost:8000/auth/sample-accounts`), or use the
+login page's panel above.
 
 ## Run locally without Docker
 
