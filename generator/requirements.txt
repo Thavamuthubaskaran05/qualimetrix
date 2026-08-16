@@ -1,0 +1,3 @@
+# Generator is stdlib-only by design — no third-party dependency whose own
+# internal RNG/versioning could threaten byte-identical determinism across
+# environments.
