@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.permissions import CurrentUser, get_current_user, require_manager
 from app.config import get_settings
 from app.db.session import get_db
 from app.models import QuarantineRow, SyncRun
@@ -31,8 +32,10 @@ _active_run_id: uuid.UUID | None = None
 
 
 @router.post("", response_model=SyncStartResponse, status_code=202)
-async def start_sync(db: AsyncSession = Depends(get_db)):
+async def start_sync(db: AsyncSession = Depends(get_db), current: CurrentUser = Depends(get_current_user)):
     global _active_task, _active_run_id
+
+    require_manager(current)
 
     if _active_task is not None and not _active_task.done():
         return SyncStartResponse(id=_active_run_id, status=STATUS_RUNNING)

@@ -8,6 +8,15 @@ export interface LoginResponse {
   dashboard_role: "member" | "squad_lead" | "manager" | "leadership";
 }
 
+export interface SampleAccount {
+  dashboard_role: "member" | "squad_lead" | "manager" | "leadership";
+  email: string;
+  full_name: string;
+  squad: string;
+  can_view: string;
+  can_do: string;
+}
+
 export interface SprintInfo {
   sprint_number: number;
   name: string;

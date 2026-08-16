@@ -1,9 +1,16 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { ApiError, api } from "../api/client";
 import { useAuth } from "./AuthContext";
+
+const ROLE_LABELS: Record<string, string> = {
+  member: "Member",
+  squad_lead: "Team Lead",
+  manager: "Manager",
+  leadership: "Leadership",
+};
 
 export function LoginPage() {
   const { login, loading, error } = useAuth();
@@ -11,6 +18,9 @@ export function LoginPage() {
   const navigate = useNavigate();
 
   const referenceSync = useMutation({ mutationFn: api.syncReferenceOnly });
+  // Unauthenticated on purpose — see backend/app/routers/auth.py — so this
+  // works even before anyone has signed in once.
+  const accountsQ = useQuery({ queryKey: ["sampleAccounts"], queryFn: api.sampleAccounts });
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -65,6 +75,30 @@ export function LoginPage() {
           </div>
         )}
       </form>
+
+      {accountsQ.data && accountsQ.data.length > 0 && (
+        <div className="sample-accounts-card">
+          <h2>Try a role</h2>
+          <p className="muted">Click an email to fill it in above, then sign in.</p>
+          <div className="sample-accounts-list">
+            {accountsQ.data.map((acct) => (
+              <button
+                key={acct.dashboard_role}
+                type="button"
+                className="sample-account-row"
+                onClick={() => setEmail(acct.email)}
+              >
+                <div className="sample-account-row-header">
+                  <span className="sample-account-role">{ROLE_LABELS[acct.dashboard_role] ?? acct.dashboard_role}</span>
+                  <span className="sample-account-email">{acct.email}</span>
+                </div>
+                <span className="muted">Sees: {acct.can_view}</span>
+                <span className="muted">Can do: {acct.can_do}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import pytest
 from fastapi import HTTPException
 
-from app.auth.permissions import CurrentUser, require_person_detail_scope, require_person_list_scope
+from app.auth.permissions import CurrentUser, require_manager, require_person_detail_scope, require_person_list_scope
 
 
 def _user(role, employee_id="emp_0001", squad="Atlas"):
@@ -64,3 +64,17 @@ class TestDetailScope:
     def test_manager_unrestricted(self):
         current = _user("manager")
         require_person_detail_scope(current, target_employee_id="emp_0099", target_squad="Vertex")  # no raise
+
+
+class TestRequireManager:
+    """Gate on POST /sync (app/routers/sync.py) — only manager may trigger
+    an integration sync; every other role gets 403."""
+
+    def test_manager_allowed(self):
+        require_manager(_user("manager"))  # no raise
+
+    @pytest.mark.parametrize("role", ["member", "squad_lead", "leadership"])
+    def test_other_roles_forbidden(self, role):
+        with pytest.raises(HTTPException) as exc:
+            require_manager(_user(role))
+        assert exc.value.status_code == 403

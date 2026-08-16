@@ -61,10 +61,13 @@ select {
 
 /* Login */
 .login-page {
-  height: 100vh;
+  min-height: 100vh;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
+  gap: 20px;
+  padding: 20px;
 }
 .login-card {
   background: var(--panel);
@@ -85,6 +88,56 @@ select {
   gap: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--border);
+}
+
+.sample-accounts-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px;
+  width: 380px;
+}
+.sample-accounts-card h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.sample-accounts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+.sample-account-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.sample-account-row:hover {
+  border-color: var(--accent);
+}
+.sample-account-row-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+}
+.sample-account-role {
+  font-weight: 600;
+  font-size: 13px;
+}
+.sample-account-email {
+  font-size: 12px;
+  color: var(--muted);
 }
 
 /* Shell */

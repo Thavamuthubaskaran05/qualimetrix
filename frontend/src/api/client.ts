@@ -7,6 +7,7 @@ import type {
   ModelBreakdownRow,
   PersonRow,
   ReferenceSyncResponse,
+  SampleAccount,
   SpendByModelPoint,
   SyncListItemLike,
   SyncStartResponse,
@@ -78,6 +79,8 @@ export interface DashboardFilterParams {
 export const api = {
   login: (email: string) =>
     request<LoginResponse>("/auth/login", { method: "POST", body: JSON.stringify({ email }) }),
+
+  sampleAccounts: () => request<SampleAccount[]>("/auth/sample-accounts"),
 
   filters: () => request<FilterOptions>("/dashboard/filters"),
 

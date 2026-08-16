@@ -92,3 +92,12 @@ def require_person_detail_scope(current: CurrentUser, target_employee_id: str, t
             raise HTTPException(status_code=403, detail="squad_lead may only view their own squad")
         return
     # manager: unrestricted
+
+
+def require_manager(current: CurrentUser) -> None:
+    """Gate for manager-only actions (currently: triggering a sync — see
+    app/routers/sync.py). Distinct from the per-person view-scoping above:
+    this isn't about which rows a role can see, it's about which roles can
+    perform an org-wide write action at all."""
+    if current.role != ROLE_MANAGER:
+        raise HTTPException(status_code=403, detail="only manager may trigger a sync")

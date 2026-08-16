@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { api } from "../api/client";
+import { ApiError, api } from "../api/client";
 import { ErrorState, LoadingState } from "../components/StateViews";
 
 function fmtDate(iso: string | null): string {
@@ -81,6 +81,15 @@ export function IntegrationsPage() {
                 <button type="button" onClick={() => startSync.mutate()} disabled={isRunning}>
                   {isRunning ? "Syncing..." : "Sync now"}
                 </button>
+                {startSync.isError && (
+                  <p className="error-text">
+                    {startSync.error instanceof ApiError && startSync.error.status === 403
+                      ? "Only the manager role can trigger a sync."
+                      : startSync.error instanceof Error
+                        ? startSync.error.message
+                        : "Could not start sync."}
+                  </p>
+                )}
                 {runStatusQ.data && (
                   <div className="sync-progress">
                     <p>
