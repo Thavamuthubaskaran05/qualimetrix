@@ -1,0 +1,83 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-qualimetrix}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-qualimetrix}
+      POSTGRES_DB: ${POSTGRES_DB:-qualimetrix}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-qualimetrix}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  generator:
+    build:
+      context: .
+      dockerfile: generator/Dockerfile
+    command: ["--seed", "${QM_SEED:-42}", "--out", "/data"]
+    volumes:
+      - qm_data:/data
+    restart: "no"
+
+  source:
+    build:
+      context: .
+      dockerfile: source-api/Dockerfile
+    environment:
+      QM_DATA_DIR: /data
+      QM_SOURCE_TOKEN: ${QM_SOURCE_TOKEN:-dev-source-token}
+      QM_FAULT_INJECTION_ENABLED: ${QM_FAULT_INJECTION_ENABLED:-true}
+      QM_SEED: ${QM_SEED:-42}
+    volumes:
+      - qm_data:/data
+    ports:
+      - "8100:8100"
+    depends_on:
+      generator:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/healthz')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      QM_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-qualimetrix}:${POSTGRES_PASSWORD:-qualimetrix}@db:5432/${POSTGRES_DB:-qualimetrix}
+      QM_DATABASE_URL_SYNC: postgresql+psycopg2://${POSTGRES_USER:-qualimetrix}:${POSTGRES_PASSWORD:-qualimetrix}@db:5432/${POSTGRES_DB:-qualimetrix}
+      QM_PROVIDER_BASE_URL: http://source:8100
+      QM_PROVIDER_TOKEN: ${QM_SOURCE_TOKEN:-dev-source-token}
+      QM_JWT_SECRET: ${QM_JWT_SECRET:-dev-jwt-secret-change-me}
+      QM_JWT_ALGORITHM: ${QM_JWT_ALGORITHM:-HS256}
+      QM_JWT_EXPIRE_MINUTES: ${QM_JWT_EXPIRE_MINUTES:-480}
+      QM_SPRINT_BUDGET_CAP_USD: ${QM_SPRINT_BUDGET_CAP_USD:-150}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      source:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: http://localhost:8000
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+
+volumes:
+  db_data:
+  qm_data:
