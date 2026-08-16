@@ -36,3 +36,172 @@ the project progresses (not written after the fact).
 - **`data/` is gitignored.** Only the generator code is committed, per
   §2.1's "committed to the repo" applying to the generator, not its output
   — §4 explicitly expects "one documented command to generate the data."
+
+## Source API (Part 1)
+
+- **Cursor is a plain offset string** into a pre-shuffled (out-of-time-order)
+  event array, not an opaque/encoded token. Simplest thing that satisfies
+  the contract; `since` is honored as a page-local filter only, per spec
+  ("`since` filters a page; it does not seek") — it does not change which
+  slice is fetched.
+- **Fault plan lives in `generator/faults.py`** as a pure function of
+  `(cursor, seed)`; `source-api/fault_injection.py` adds the one piece of
+  genuine runtime state a pure function can't provide — a per-cursor
+  attempt counter, so a "fail on first attempt, then succeed" plan actually
+  recovers. Verified live: triggered and observed a real 500-then-succeed,
+  a 429 with `Retry-After`, a >1s slow response, and a replay-tail
+  duplicate, each by hitting the specific cursor `faults.fault_plan`
+  assigns that behavior to.
+- **Auth applies uniformly to all `/v1/*` routes**, not just
+  `/v1/usage/events` as the contract block's indentation might suggest —
+  simpler mental model, and a real vendor API would not leave reference
+  endpoints open while gating the usage endpoint.
+
+## Backend — schema & aggregation (Part 3)
+
+- **Two rollup tables, not one.** `sprint_rollups` is grained at
+  `(sprint_number, squad, product, model_key, activity)` and answers every
+  chart that doesn't need a specific person (KPIs, spend-by-model,
+  token-trend, tokens-by-activity, model/vendor breakdown). `sprint_person_rollups`
+  is grained at `(sprint_number, person_id, model_key, product)` and exists
+  specifically for the per-person table, active-user counts, and adoption
+  skew — none of which are correctly derivable from the first table without
+  either double-counting or losing the ability to count *distinct* people.
+- **Unmapped-identity rows use a sentinel squad (`__unmapped__`), not
+  `NULL`.** Postgres `UNIQUE` constraints treat `NULL` as distinct from
+  itself, which would silently defeat `ON CONFLICT` idempotency for exactly
+  the unmapped-identity rollup rows — the one place re-aggregation most
+  needs to be safe, since unmapped volume is real and ongoing. A concrete
+  sentinel keeps the upsert well-defined; `WHERE squad = 'Atlas'` still
+  naturally excludes it, and it's queried explicitly for the "unmapped
+  identities" bucket in the KPI response.
+- **Full recompute + UPSERT per grain**, scoped by an optional
+  `sprint_numbers` list. At 50k rows a full-table recompute is cheap and
+  was what was actually run during development; at 50M rows, a real
+  deployment would pass only the sprint numbers touched by the sync just
+  completed — the function already accepts that, it's just unused in the
+  current call site (`ingestion.py` always recomputes globally, to keep the
+  demo simple to reason about end to end).
+- **Reference data (people/sprints/pricing) refreshed at the start of every
+  sync**, not as a separate one-off script. Small (≤~56 rows total), cheap,
+  and means new hires or a repricing show up without a manual step —
+  simpler than IMPLEMENTATION.md's suggested separate script, at the cost
+  of doing a little redundant work every sync.
+- **UPSERTs are batched at 1000 rows.** Hit asyncpg's 32,767-bound-parameter
+  limit during real testing with the full unbatched rollup (thousands of
+  groups × 16 columns) — batching was a genuine bug found and fixed against
+  live data, not a preemptive guess.
+- **`invalid_cache_math` checked before the generic negative-token
+  guard**, not after. `prompt_tokens < cached_tokens` always makes the
+  derived `billable_input` negative, so checking negative-tokens first
+  would make the more specific rule permanently unreachable — caught by a
+  failing unit test, not by inspection.
+- **Inactive employees are excluded from "active AI users" by their
+  *current* `is_active` flag**, not a historized per-sprint status. If
+  someone went inactive between sprints, they're excluded from every
+  period's active-user count, not just periods after they left. The
+  dataset models activity the same way (a single boolean, not
+  time-versioned), so this is a matched simplification, not a mismatch —
+  worth revisiting if the real system needs sprint-accurate headcount.
+- **"Time range" filter resolves to the set of overlapping sprints**, not
+  day-level filtering within a sprint. Rollups are sprint-grained (§2.5's
+  "optionally finer grain" was not taken up, for scope reasons); a
+  `since`/`until` pair maps to whichever sprints' `[start_date, end_date]`
+  windows overlap the requested range.
+
+## Backend — serving API & auth (Part 4)
+
+- **`leadership` gets 403 on every per-person route**, including the list
+  endpoint — not an empty `200`. Both satisfy "no per-person rows at all,"
+  but 403 makes the boundary unambiguous to a test and to the frontend (an
+  empty list is indistinguishable from "no data"; a 403 is unambiguous).
+  The frontend treats this specific 403 as an expected, permanent state for
+  that section — not a page-level error (see below).
+- **Budget cap: $150/sprint**, set from the seeded dataset's own observed
+  spend ($87 in Sprint 6, rising to $134 in Sprint 12) — high enough that
+  pacing doesn't read as broken from day one, low enough that Sprint 12
+  paces at ~90%, giving the pacing KPI something real to say instead of
+  either a non-event or an always-red alarm. A real deployment would take
+  this from finance, not from the data it's measuring against.
+
+## Frontend (Part 5)
+
+- **A 403 from `/dashboard/people` is not a whole-page error.** Originally
+  wired all six dashboard queries into one shared `firstError` check, which
+  meant `leadership` — expected to get a 403 there — saw the entire
+  dashboard replaced by an error screen instead of just the per-person
+  section. Found by actually logging in as `leadership` in a real browser
+  and looking at the screenshot, not by reading the code. Fixed by giving
+  the per-person section its own loading/error handling, with a 403
+  specifically rendered as "Per-person rows aren't available for your
+  role" rather than a generic error.
+- **Filter state lives entirely in `useSearchParams`**, no component-level
+  mirror — verified a filter change updates the URL and that URL alone
+  (copy/paste into a fresh context) reproduces the view.
+
+## Headline numbers (seed 42)
+
+Recorded directly from a real sync against a live Postgres instance and the
+live source API (see the backend commit message for the specific checks
+run — idempotent re-sync, safe re-aggregation, and role-scoping were all
+verified this way, not just unit-tested).
+
+**Sprint 12** (2026-07-27 to 2026-08-09):
+- Total spend: **$134.29**
+- Total tokens: **84,569,994** (billable input + cached input + output)
+- Valid events ingested (this sprint): **9,360**
+- Avg accept rate: **64.4%** (`SUM(accepted) / SUM(offered)` = 10,078 / 15,650)
+- Active AI users: **38**
+- Adoption skew: **9.9x**
+
+**Whole history (sprints 6-12, one full sync run)**:
+- Valid events ingested: **49,000**
+- Duplicate event IDs dropped: **985** (~2.0% of base volume, per §2.1's requirement)
+- Rows quarantined, by reason:
+
+  | Reason | Count |
+  |---|---|
+  | `negative_token_counts` | 10 |
+  | `unparseable_timestamp` | 10 |
+  | `missing_identity` | 10 |
+  | `unknown_model` | 10 |
+  | `unrecognized_shape` | 6 |
+  | `invalid_cache_math` | 6 |
+  | **Total** | **52** |
+
+- Total spend, all sprints: **$811.72**
+- Total tokens, all sprints: **403,188,738**
+- Unmapped-identity events: **937** (spend real, counted in org totals,
+  excluded from per-person/squad breakdowns)
+
+To reproduce: `python generator/generate.py --seed 42`, then sync. The
+generator is deterministic — these numbers are exact for this seed, not
+approximate.
+
+## Known gaps / what's unfinished
+
+Naming these explicitly rather than leaving them implicit:
+
+- **No incremental (`since`-based) sync.** Every `POST /sync` pulls the
+  full event history again; correctness relies entirely on idempotency
+  (verified) rather than avoiding redundant work. Listed as a stretch goal
+  in the spec and not built — at 50k rows the redundant pull costs a few
+  minutes, not hours, but it would not scale to 50M rows as-is.
+- **No caching layer on the serving API.** Every dashboard request re-runs
+  its rollup-table query. Rollup tables are small enough that this stays
+  within the spec's p95 < 200ms target on a warm DB in practice, but there
+  is no explicit cache/invalidation story if that stops being true.
+- **Aggregation recompute is global, not scoped to touched sprints**, even
+  though `recompute_all_rollups(sprint_numbers=...)` supports scoping. At
+  50k rows this is unmeasurable; it's the first thing to change if this
+  system had to handle the 50M-row case the spec asks you to design for.
+- **No automated integration tests** against a live Postgres + source API —
+  idempotency, resumability, and role-scoping were verified manually
+  during development (see headline numbers section) but that verification
+  isn't captured as a repeatable pytest suite the way the pure-logic unit
+  tests are.
+- **Frontend has no automated tests** (unit or e2e) — verified manually via
+  a real browser (screenshots, console-error checks, role-switching) during
+  development, not via a checked-in test suite.
+- **CSV/anomaly-panel/per-squad-drill-down stretch goals** (§8) not built —
+  core requirements took priority within the time budget.
