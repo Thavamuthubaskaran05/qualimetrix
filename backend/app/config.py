@@ -14,8 +14,6 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 480
 
-    api_port: int = 8000
-
     # Budget cap used for pacing (§2.8) — a per-sprint org spend ceiling.
     # Documented in DECISIONS.md: chosen as a round number comfortably above
     # the observed Sprint 12 spend in the seeded dataset, standing in for a
