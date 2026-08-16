@@ -16,5 +16,9 @@ data/
 .DS_Store
 *.log
 
+# Copied from generator/faults.py for local (non-Docker) dev; Docker copies
+# it fresh at build time. generator/faults.py is the single source of truth.
+source-api/faults.py
+
 .idea/
 .vscode/
