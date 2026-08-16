@@ -2,15 +2,15 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-qualimetrix}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-qualimetrix}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-qualimetrix}
     volumes:
       - db_data:/var/lib/postgresql/data
     ports:
       - "5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-qualimetrix}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -51,8 +51,8 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     environment:
-      QM_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-qualimetrix}:${POSTGRES_PASSWORD:-qualimetrix}@db:5432/${POSTGRES_DB:-qualimetrix}
-      QM_DATABASE_URL_SYNC: postgresql+psycopg2://${POSTGRES_USER:-qualimetrix}:${POSTGRES_PASSWORD:-qualimetrix}@db:5432/${POSTGRES_DB:-qualimetrix}
+      QM_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-qualimetrix}
+      QM_DATABASE_URL_SYNC: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-qualimetrix}
       QM_PROVIDER_BASE_URL: http://source:8100
       QM_PROVIDER_TOKEN: ${QM_SOURCE_TOKEN:-dev-source-token}
       QM_JWT_SECRET: ${QM_JWT_SECRET:-dev-jwt-secret-change-me}

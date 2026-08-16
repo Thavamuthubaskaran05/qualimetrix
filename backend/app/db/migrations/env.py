@@ -22,7 +22,7 @@ def _sync_db_url() -> str:
     url = os.environ.get("QM_DATABASE_URL_SYNC")
     if url:
         return url
-    async_url = os.environ.get("QM_DATABASE_URL", "postgresql+asyncpg://qualimetrix:qualimetrix@localhost:5432/qualimetrix")
+    async_url = os.environ.get("QM_DATABASE_URL", "postgresql+asyncpg://postgres:postgres@localhost:5432/qualimetrix")
     return async_url.replace("+asyncpg", "+psycopg2")
 
 

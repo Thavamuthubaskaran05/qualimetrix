@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="QM_", env_file=".env", extra="ignore")
 
-    database_url: str = "postgresql+asyncpg://qualimetrix:qualimetrix@localhost:5432/qualimetrix"
+    database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/qualimetrix"
     provider_base_url: str = "http://localhost:8100"
     provider_token: str = "dev-source-token"
 
