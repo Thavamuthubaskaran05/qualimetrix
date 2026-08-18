@@ -270,6 +270,25 @@ select {
   color: var(--muted);
 }
 
+.table-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.table-toolbar input[type="search"] {
+  min-width: 260px;
+}
+
+.table-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 14px;
+}
+
 /* Connectors */
 .connector-grid {
   display: grid;
