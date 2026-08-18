@@ -80,6 +80,9 @@ export function LoginPage() {
         <div className="sample-accounts-card">
           <h2>Try a role</h2>
           <p className="muted">Click an email to fill it in above, then sign in.</p>
+          <p className="muted">
+            Every role sees the org-wide charts (spend, tokens, KPIs) below — what differs per role is per-person visibility, shown for each below.
+          </p>
           <div className="sample-accounts-list">
             {accountsQ.data.map((acct) => (
               <button
