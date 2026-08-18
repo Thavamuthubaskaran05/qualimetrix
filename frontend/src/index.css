@@ -139,6 +139,11 @@ select {
   font-size: 12px;
   color: var(--muted);
 }
+.can-do-highlight {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--green);
+}
 
 /* Shell */
 .app-shell {

@@ -96,7 +96,9 @@ export function LoginPage() {
                   <span className="sample-account-email">{acct.email}</span>
                 </div>
                 <span className="muted">Sees: {acct.can_view}</span>
-                <span className="muted">Can do: {acct.can_do}</span>
+                <span className={acct.can_do.toLowerCase().startsWith("nothing") ? "muted" : "can-do-highlight"}>
+                  Can do: {acct.can_do}
+                </span>
               </button>
             ))}
           </div>
